@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from io import BytesIO
-from tempfile import gettempdir
+from tempfile import TemporaryDirectory, gettempdir
 
 import pandas as pd
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -9,6 +9,7 @@ from django.test import SimpleTestCase, TestCase
 
 from .forms import BacktestConfigForm, DatasetUploadForm
 from .services import BacktestConfig, load_clean_dataset, run_backtest, validate_uploaded_dataset
+from .services.backtesting import _compute_rsi, _trade_payload
 
 
 def build_sample_xlsx(filename: str, frame: pd.DataFrame) -> SimpleUploadedFile:
@@ -121,6 +122,19 @@ class StrategyEngineTests(SimpleTestCase):
 			self.assertIn("trades", payload)
 
 
+	def test_rsi_is_100_when_price_only_rises(self):
+		rsi = _compute_rsi(pd.Series(range(1, 30), dtype=float), period=14)
+
+		self.assertEqual(rsi.iloc[-1], 100.0)
+
+	def test_trade_profit_includes_fees_on_both_sides(self):
+		trade = _trade_payload("2024-01-01", "2024-01-02", 100.0, 110.0, 10)
+
+		# Gross profit 100.00, minus 0.03% of 1000 (buy) and 0.03% of 1100 (sell).
+		self.assertEqual(trade["fees"], 0.63)
+		self.assertEqual(trade["profit"], 99.37)
+
+
 class FormValidationTests(SimpleTestCase):
 	def test_dataset_upload_form_rejects_csv(self):
 		uploaded_file = SimpleUploadedFile("bad.csv", b"Date,Open\n", content_type="text/csv")
@@ -195,3 +209,39 @@ class ApiIntegrationTests(TestCase):
 			self.assertEqual(download_response.status_code, 200)
 			self.assertIn("text/csv", download_response["Content-Type"])
 			self.assertIn("Entry Time", download_response.content.decode("utf-8"))
+
+	def test_backtest_uses_selected_dataset_not_latest_upload(self):
+		def upload(name, closes):
+			frame = pd.DataFrame(
+				{
+					"Date": pd.date_range("2024-01-01", periods=len(closes), freq="D"),
+					"Open": closes,
+					"High": closes,
+					"Low": closes,
+					"Close": closes,
+					"Volume": [100] * len(closes),
+				}
+			)
+			response = self.client.post("/upload/", data={"dataset_file": build_sample_xlsx(name, frame)})
+			return response.json()["dataset"]["id"]
+
+		with TemporaryDirectory() as media_root, self.settings(MEDIA_ROOT=media_root):
+			first_id = upload("first.xlsx", [100, 101, 102, 103, 104, 105, 106, 107])
+			upload("second.xlsx", [500, 510, 520, 530, 540, 550, 560, 570])
+
+			response = self.client.post(
+				"/run-backtest/",
+				data={
+					"dataset_id": first_id,
+					"strategy": "ma",
+					"short_window": 2,
+					"long_window": 4,
+					"rsi_period": 14,
+					"ema_window": 20,
+				},
+			)
+
+		trades = response.json()["trades"]
+		self.assertEqual(len(trades), 1)
+		self.assertEqual(trades[0]["buy_price"], 103.0)
+		self.assertEqual(trades[0]["sell_price"], 107.0)

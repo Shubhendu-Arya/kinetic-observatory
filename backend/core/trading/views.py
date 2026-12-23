@@ -2,11 +2,9 @@ from __future__ import annotations
 
 import csv
 from decimal import Decimal
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from django.conf import settings
 from django.db import transaction
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
@@ -15,7 +13,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from .forms import BacktestConfigForm, DatasetUploadForm
 from .models import BacktestResult, Trade, UploadedDataset
-from .services import BacktestConfig, dataframe_records, handle_upload, run_backtest as run_backtest_service
+from .services import BacktestConfig, dataframe_records, handle_upload, load_clean_dataset, run_backtest as run_backtest_service
 
 
 MARKET_TIMEZONE = ZoneInfo("Asia/Kolkata")
@@ -195,8 +193,6 @@ def upload_dataset_api(request):
 		column_snapshot=list(cleaned_frame.columns),
 	)
 	request.session["latest_dataset_id"] = dataset.id
-	request.session["latest_dataset_path"] = dataset.file.name if dataset.file else ""
-	request.session["latest_csv_path"] = upload_result.get("latest_csv_path", "")
 
 	preview_rows = dataframe_records(cleaned_frame.head(10))
 	response_payload = {
@@ -233,27 +229,8 @@ def _run_backtest_impl(request):
 	if dataset is None:
 		return _error_response("Upload a dataset before running a backtest.", status=404)
 
-	latest_csv_path = request.session.get("latest_csv_path")
-	if latest_csv_path:
-		csv_path = Path(latest_csv_path)
-	else:
-		csv_path = Path(settings.MEDIA_ROOT) / "latest.csv"
-
-	if not csv_path.exists():
-		return _error_response("Upload Excel before running backtest.", status=400)
-
 	try:
-		frame = pd.read_csv(csv_path)
-		frame.columns = [str(column).strip().capitalize() for column in frame.columns]
-		required_columns = ["Date", "Open", "High", "Low", "Close", "Volume"]
-		for column in required_columns:
-			if column not in frame.columns:
-				return _error_response(f"Missing column: {column}", status=400)
-
-		frame["Date"] = pd.to_datetime(frame["Date"], errors="coerce")
-		for column in ["Open", "High", "Low", "Close", "Volume"]:
-			frame[column] = pd.to_numeric(frame[column], errors="coerce")
-		frame = frame.dropna(subset=required_columns).sort_values("Date").reset_index(drop=True)
+		frame = load_clean_dataset(dataset.file)
 	except Exception as exc:
 		return _error_response(str(exc), status=400)
 

@@ -4,6 +4,9 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+# Brokerage and charges per side, as a fraction of trade value (0.03%, example rate).
+FEE_RATE = 0.0003
+
 
 @dataclass(frozen=True)
 class BacktestConfig:
@@ -22,7 +25,7 @@ def _compute_rsi(close: pd.Series, period: int = 14) -> pd.Series:
     losses = -delta.where(delta < 0, 0.0)
     avg_gain = gains.rolling(window=period, min_periods=period).mean()
     avg_loss = losses.rolling(window=period, min_periods=period).mean()
-    rs = avg_gain / avg_loss.replace(0, pd.NA)
+    rs = avg_gain / avg_loss
     rsi = 100 - (100 / (1 + rs))
     return rsi
 
@@ -37,7 +40,9 @@ def _trade_payload(entry_time, exit_time, buy_price, sell_price, quantity: int) 
     buy_price_value = float(buy_price)
     sell_price_value = float(sell_price)
     quantity_value = max(int(quantity), 1)
-    profit_value = (sell_price_value - buy_price_value) * quantity_value
+    gross_profit = (sell_price_value - buy_price_value) * quantity_value
+    fees = (buy_price_value + sell_price_value) * quantity_value * FEE_RATE
+    profit_value = gross_profit - fees
 
     return {
         "entry_time": pd.to_datetime(entry_time).strftime("%Y-%m-%d %H:%M:%S"),
@@ -46,6 +51,7 @@ def _trade_payload(entry_time, exit_time, buy_price, sell_price, quantity: int) 
         "sell_price": round(sell_price_value, 2),
         "quantity": quantity_value,
         "capital_used": round(buy_price_value * quantity_value, 2),
+        "fees": round(fees, 2),
         "profit": round(profit_value, 2),
     }
 

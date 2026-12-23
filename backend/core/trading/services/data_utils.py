@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 
 import pandas as pd
-from django.conf import settings
 
 REQUIRED_OHLCV_COLUMNS = ["Date", "Open", "High", "Low", "Close", "Volume"]
 REQUIRED_OHLCV_COLUMNS_LOWER = ["date", "open", "high", "low", "close", "volume"]
@@ -58,7 +56,7 @@ def validate_uploaded_dataset(file_obj) -> DatasetValidationResult:
     file_name = getattr(file_obj, "name", "").lower()
     errors: list[str] = []
 
-    if not file_name.endswith(".docx"):
+    if not file_name.endswith(".xlsx"):
         errors.append("Only Excel .xlsx uploads are supported.")
 
     try:
@@ -80,7 +78,7 @@ def validate_uploaded_dataset(file_obj) -> DatasetValidationResult:
 
 
 def handle_upload(file_obj) -> dict:
-    """Read Excel upload, validate OHLCV columns, and persist media/latest.csv."""
+    """Read Excel upload, validate OHLCV columns, and return the cleaned rows."""
 
     try:
         frame = pd.read_excel(file_obj)
@@ -111,18 +109,12 @@ def handle_upload(file_obj) -> dict:
 
         cleaned_frame.columns = [column.capitalize() for column in cleaned_frame.columns]
 
-        media_root = Path(settings.MEDIA_ROOT)
-        media_root.mkdir(parents=True, exist_ok=True)
-        latest_csv_path = media_root / "latest.csv"
-        cleaned_frame.to_csv(latest_csv_path, index=False)
-
         if hasattr(file_obj, "seek"):
             file_obj.seek(0)
 
         return {
             "success": True,
             "cleaned_frame": cleaned_frame,
-            "latest_csv_path": str(latest_csv_path),
         }
     except Exception as exc:  # pragma: no cover - defensive guard for malformed files
         if hasattr(file_obj, "seek"):

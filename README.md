@@ -1,5 +1,8 @@
 # Kinetic Observatory
 
+> **Team project** by Yashvardhan Gupta, Shubhendu Arya and Daksh Rathee.
+> This version continues the [original repository](https://github.com/yashvardhancse/stock-backtesting-platform-django-web-wpl-mini-project-finance-kinetic-observatory) with later bug fixes and improvements.
+
 <p align="center">
 	<a href="#"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python"></a>
 	<a href="#"><img src="https://img.shields.io/badge/Django-5.2%2B-092E20?style=for-the-badge&logo=django&logoColor=white" alt="Django"></a>
@@ -411,7 +414,7 @@ python -m pip install -r requirements.txt
 - Add true short-selling strategy mode.
 - Add multi-strategy comparison in one run.
 - Add equity curve chart and drawdown metrics.
-- Add brokerage/slippage model.
+- Add slippage and configurable brokerage (a flat 0.03% fee per side is applied today).
 - Add live market API integration.
 
 ---
